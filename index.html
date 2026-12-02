@@ -445,6 +445,7 @@
         }
 
         analyzeBtn.disabled = true;
+        imageInput.disabled = true;
         analyzeBtn.querySelector("span").textContent = "Analyzing...";
         spinner.style.display = "block";
         resultDiv.replaceChildren();
@@ -455,8 +456,13 @@
             headers: { "Content-Type": file.type },
             body: file
           });
+          const contentType = response.headers.get("content-type") || "";
+          if (!contentType.includes("application/json")) {
+            throw new Error("Image analysis backend returned HTTP " + response.status +
+              " instead of JSON. Start npm start in this project and open the URL printed in the terminal.");
+          }
           const data = await response.json();
-          if (!response.ok) throw new Error(data.error || "Image analysis failed.");
+          if (!response.ok) throw new Error(data.error || "Image analysis failed (HTTP " + response.status + ").");
           if (typeof data.analysis !== "string" || !data.analysis.trim()) {
             throw new Error("The model returned no analysis.");
           }
@@ -468,12 +474,13 @@
           resultDiv.append(heading, paragraph);
           resultDiv.scrollIntoView({ behavior: "smooth", block: "nearest" });
         } catch (error) {
-          notify(error.message || "Unable to analyze image. Please try again.");
+          
           const message = document.createElement("p");
           message.textContent = error.message || "Unable to analyze image. Please try again.";
           resultDiv.append(message);
         } finally {
           spinner.style.display = "none";
+          imageInput.disabled = false;
           analyzeBtn.querySelector("span").textContent = "Analyze with AI";
           analyzeBtn.disabled = !imageInput.files?.length;
         }

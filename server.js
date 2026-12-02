@@ -91,6 +91,9 @@ createServer(async (req, res) => {
       return sendJson(res, 500, { error: "Unable to load the application." });
     }
   }
+  if (req.method === "GET" && path === "/api/health") {
+    return sendJson(res, 200, { service: "ai-image-analysis", status: "ok", configured: Boolean(process.env.GEMINI_API_KEY), model: MODEL });
+  }
   if (path !== "/api/analyze") return sendJson(res, 404, { error: "Not found." });
   if (req.method !== "POST") return sendJson(res, 405, { error: "Method not allowed." });
   return analyze(req, res);
