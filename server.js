@@ -1,5 +1,6 @@
 import { createServer } from "node:http";
 import { readFile } from "node:fs/promises";
+import { setTimeout as sleep } from "node:timers/promises";
 
 const HOST = process.env.HOST || "127.0.0.1";
 const PORT = Number(process.env.PORT || 3000);
@@ -43,7 +44,9 @@ async function analyze(req, res) {
   if (!key) return sendJson(res, 503, { error: "Gemini API key is not configured. Set GEMINI_API_KEY in .env." });
 
   try {
-    const response = await fetch(
+    let response;
+    for (let attempt = 0; attempt < 4; attempt++) {
+      response = await fetch(
       "https://generativelanguage.googleapis.com/v1beta/models/" + encodeURIComponent(MODEL) + ":generateContent",
       {
         method: "POST",
@@ -54,16 +57,20 @@ async function analyze(req, res) {
               { text: ANALYSIS_PROMPT },
               { inline_data: { mime_type: type, data: Buffer.concat(chunks).toString("base64") } }
             ]
-          }],
-          generationConfig: { maxOutputTokens: 2048 }
+          }]
         }),
         signal: AbortSignal.timeout(45000)
       }
     );
+      if (![500, 502, 503, 504].includes(response.status) || attempt === 3) break;
+      console.warn("Gemini HTTP status:", response.status, "- retry", attempt + 1, "of 3");
+      await response.body?.cancel();
+      await sleep(1000 * 2 ** attempt + Math.floor(Math.random() * 250));
+    }
     if (!response.ok) {
       console.error("Gemini HTTP status:", response.status);
-      return sendJson(res, response.status === 429 ? 429 : 502, {
-        error: "Gemini analysis failed. Check model availability, API access and quota."
+      return sendJson(res, response.status === 429 ? 429 : response.status === 503 ? 503 : 502, {
+        error: response.status === 503 ? "Gemini is temporarily unavailable after 3 retries. Try again in a few minutes." : "Gemini analysis failed (HTTP " + response.status + "). Check model availability, API access and quota."
       });
     }
     const data = await response.json();
